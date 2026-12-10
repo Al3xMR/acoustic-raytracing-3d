@@ -16,4 +16,5 @@ public:
     ~Source();
 
     void allocateRays(int count);
+    void generateSphericalFaces(int faceCount);
 };

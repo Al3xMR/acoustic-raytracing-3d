@@ -8,6 +8,7 @@ public:
     Point* p;
     int NP;
     Vector n;
+    double absorption;
 
     Plane();
     Plane(const Plane& other);

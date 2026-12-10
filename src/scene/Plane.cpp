@@ -1,8 +1,9 @@
 #include "scene/Plane.hpp"
 
-Plane::Plane() : p(nullptr), NP(0), n() {}
+Plane::Plane() : p(nullptr), NP(0), n(), absorption(0.15) {}
 
-Plane::Plane(const Plane& other) : p(nullptr), NP(other.NP), n(other.n) {
+Plane::Plane(const Plane& other)
+    : p(nullptr), NP(other.NP), n(other.n), absorption(other.absorption) {
     if (NP > 0 && other.p != nullptr) {
         p = new Point[NP];
         for (int i = 0; i < NP; i++) {
@@ -20,6 +21,7 @@ Plane& Plane::operator=(const Plane& other) {
     p = nullptr;
     NP = other.NP;
     n = other.n;
+    absorption = other.absorption;
 
     if (NP > 0 && other.p != nullptr) {
         p = new Point[NP];
@@ -42,7 +44,6 @@ void Plane::addPoint(int N) {
     }
 
     Point* tp = new Point[N + NP];
-
     for (int i = 0; i < NP; i++) {
         tp[i] = p[i];
     }

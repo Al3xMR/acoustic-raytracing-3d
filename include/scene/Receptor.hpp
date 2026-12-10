@@ -8,7 +8,9 @@ public:
     double receptionRadius;
     Point c;
     double* eR;
+    int* hitBins;
     int iT;
+    int hitCount;
 
     Receptor();
     Receptor(const Receptor& other);
@@ -16,5 +18,6 @@ public:
     ~Receptor();
 
     void iniEnergia(int n);
-    void specularReception(const Point& p, const Vector& v, int tV, double energy = 1.0);
+    void resetEnergia();
+    double specularReception(const Point& p, const Vector& v, double segLen, double baseDistance, double soundSpeed, double timeStep, double energy);
 };
