@@ -6,6 +6,7 @@
 #include <vector>
 #include "scene/Reflection.hpp"
 #include "scene/Room.hpp"
+#include "scene/Triangle.hpp"
 
 struct Vertex {
     float x, y, z;

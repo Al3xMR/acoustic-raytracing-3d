@@ -2,39 +2,62 @@
 
 Simulador interactivo en C++17 y OpenGL 3.3 Core para modelar y visualizar la propagación acústica omnidireccional mediante trazado de rayos geométricos (*Ray Tracing* especular) dentro de un recinto cerrado.
 
-El motor calcula en tiempo real las intersecciones rayo-plano, las reflexiones especulares en múltiples órdenes, la atenuación energética por absorción de superficie y la respuesta al impulso acumulada en un receptor esférico.
+El motor calcula en tiempo real las intersecciones rayo-plano y la validación sobre triángulos subdivididos, las reflexiones especulares en múltiples órdenes con identificación del triángulo impactado, la atenuación energética por absorción de superficie y la respuesta al impulso acumulada en un receptor esférico.
 
 ---
 
 ## Características principales
 
 - **Propagación omnidireccional:** Discretización esférica configurable desde 12 caras en adelante mediante subdivisión geodésica de un icosaedro y distribución uniforme de Fibonacci.
-- **Recinto y escena acústica:** Sala cúbica de $4 \times 4 \times 4\text{ m}$ centrada en el origen con coeficiente de absorción uniforme ($\alpha = 0.33$ por impacto), fuente puntual en $(1.5, 0.0, 1.0)$ y receptor esférico de radio $0.35\text{ m}$ en $(-1.5, 0.0, -1.0)$.
+- **Subdivisión de planos en triángulos:** Generación de mallas triangulares a partir de planos cuadrados mediante grilla de $n_d \times n_d$ divisiones ($2 n_d^2$ triángulos por plano), centroide, proyección dominante, constante baricéntrica e identificador único por triángulo.
+- **Trazado de rayos con identificación de triángulo:** Validación de intersección dentro de cada triángulo de la superficie impactada y registro del plano, índice local y `ID` único del triángulo en cada rebote.
+- **Recinto y escena acústica:** Sala cúbica de $4 \times 4 \times 4\text{ m}$ centrada en el origen con coeficiente de absorción configurable, fuente puntual y receptor esférico con acumulación temporal.
 - **Atenuación y recepción temporal:** Cálculo de tiempo de vuelo basado en la velocidad del sonido ($c = 343\text{ m/s}$), acumulación de energía por instante discreto ($e_R[t]$) y conteo exacto de impactos en el receptor.
-- **Visualización 3D y HUD integrado:** Cámara orbital controlada por ratón, animación temporal de los frentes de onda, panel de control en pantalla (número de caras, velocidad de reproducción, pausa y reinicio) y ecograma dinámico de energía recibida.
+- **Visualización 3D y HUD integrado:** Cámara orbital controlada por ratón, visualización de la malla triangular y del triángulo impactado en cada rebote alcanzado, animación temporal de los frentes de onda, panel de control en pantalla (número de caras, velocidad de reproducción, pausa y reinicio) y ecograma dinámico de energía recibida.
 
 ---
 
 ## Fundamentos matemáticos
 
-El motor implementa álgebra vectorial tridimensional propia (`Point` y `Vector`) para resolver cada tramo de propagación:
+El motor implementa álgebra vectorial tridimensional propia (`Point` y `Vector`) para resolver la triangulación de planos y cada tramo de propagación:
 
-### 1. Intersección rayo–plano
-Dado un rayo con origen $P_0$ y dirección unitaria $\vec{V}_i$, y un plano definido por un vértice de referencia $P_{\text{plano}}$ y su vector normal unitario $\vec{n}$ (orientado hacia el interior del recinto):
+### 1. Subdivisión de planos cuadrados y geometría triangular
+Dado un plano cuadrilátero definido por vértices consecutivos $P_0, P_1, P_2, P_3$, se construyen los vectores de borde $\vec{v}_1 = P_1 - P_0$ y $\vec{v}_2 = P_2 - P_1$ con longitudes $L_1 = \Vert{}\vec{v}_1\Vert{}$ y $L_2 = \Vert{}\vec{v}_2\Vert{}$. Al dividir cada eje en $n_d$ partes iguales con pasos $\Delta s_1 = L_1 / n_d$ y $\Delta s_2 = L_2 / n_d$, se forma una retícula de puntos:
+
+$$G_{i,j} = P_0 + (i\,\Delta s_1)\hat{u}_1 + (j\,\Delta s_2)\hat{u}_2, \qquad i,j \in \{0, 1, \dots, n_d\}$$
+
+donde $\hat{u}_1 = \vec{v}_1 / L_1$ y $\hat{u}_2 = \vec{v}_2 / L_2$. Cada celda $(i,j)$ se divide en dos triángulos con vértices $(G_{i,j}, G_{i+1,j}, G_{i+1,j+1})$ y $(G_{i,j}, G_{i+1,j+1}, G_{i,j+1})$. Para cada triángulo $T$ con vértices $A, B, C$:
+
+- **Centroide:**
+  $$\vec{c} = \frac{A + B + C}{3}$$
+
+- **Área:**
+  $$\text{Área}(T) = \frac{1}{2}\Vert{}(B - A) \times (C - A)\Vert{}$$
+
+- **Proyección dominante y factor $a_0$:** A partir del vector de área $\vec{w} = (B - A) \times (C - A) = (w_x, w_y, w_z)$, se eligen los componentes cuadrados máximos $(w_x^2, w_y^2, w_z^2)$ para proyectar sobre el plano coordenado más favorable ($YZ$, $XZ$ o $XY$) y calcular la constante de normalización baricéntrica $a_0$ (por ejemplo, en proyección $XY$: $a_0 = \left(x_0(y_1 - y_2) + x_1(y_2 - y_0) + x_2(y_0 - y_1)\right)^{-1}$ cuando el denominador no es nulo).
+
+### 2. Intersección rayo–plano y pertenencia al triángulo
+Dado un rayo con origen $P_0$ y dirección unitaria $\vec{V}_i$, y un plano definido por un vértice de referencia $P_{\text{plano}}$ y su vector normal unitario $\vec{n}$:
 
 $$d = \frac{(P_{\text{plano}} - P_0) \cdot \vec{n}}{\vec{V}_i \cdot \vec{n}}$$
 
-Existe intersección válida hacia adelante cuando $\vec{V}_i \cdot \vec{n} < 0$ y $d > 0$. Entre todos los planos candidatos, se selecciona aquel con la menor distancia $d$. El punto de impacto se obtiene mediante:
+Existe intersección hacia adelante cuando $\vec{V}_i \cdot \vec{n} < 0$ y $d > 0$, obteniendo el punto de corte:
 
 $$P_i = P_0 + \vec{V}_i \cdot d$$
 
-### 2. Reflexión especular
+Para identificar qué triángulo contiene a $P_i$, se evalúan las coordenadas baricéntricas $(a_1, a_2)$ en la proyección elegida del triángulo; el punto pertenece al triángulo si y solo si:
+
+$$a_1 \ge 0, \qquad a_2 \ge 0, \qquad a_1 + a_2 \le 1$$
+
+Entre todos los impactos válidos en los triángulos de todos los planos, se selecciona el de menor distancia $d$ y se registran el índice de plano, el índice de triángulo y su `ID` único.
+
+### 3. Reflexión especular
 Al impactar contra una superficie con normal $\vec{n}$, la nueva dirección reflejada $\vec{V}_r$ se calcula invirtiendo la componente normal del vector incidente:
 
 $$\vec{V}_r = \vec{V}_i - 2(\vec{V}_i \cdot \vec{n})\vec{n}$$
 
-### 3. Atenuación energética y tiempo de llegada
-Cada rayo parte con energía inicial $E_0 = 1.0$. Tras chocar con una pared de coeficiente de absorción $\alpha$ (por defecto $\alpha = 0.33$), la energía remanente se actualiza según:
+### 4. Atenuación energética y tiempo de llegada
+Cada rayo parte con energía inicial $E_0$. Tras chocar con una pared de coeficiente de absorción $\alpha$, la energía remanente se actualiza según:
 
 $$E_{k+1} = E_k (1 - \alpha)$$
 
@@ -61,11 +84,12 @@ acoustic-raytracing-3d/
 │   │   ├── Point.hpp               # Representación de puntos 3D y operaciones afines
 │   │   └── Vector.hpp              # Vectores 3D, producto punto (*), cruz (/) y norma
 │   ├── scene/
-│   │   ├── Plane.hpp               # Superficies planas, vértices, normal y absorción
+│   │   ├── Plane.hpp               # Superficies planas, subdivisión en triángulos y absorción
+│   │   ├── Triangle.hpp            # Triángulo 3D, proyección, centroide y prueba interior
 │   │   ├── Source.hpp              # Fuente sonora y generación omnidireccional
 │   │   ├── Receptor.hpp            # Esfera receptora, conteo de impactos y energía eR[t]
-│   │   ├── Reflection.hpp          # Matriz dinámica de trayectorias por rayo y rebote
-│   │   └── Room.hpp                # Recinto 3D y algoritmo principal Room::rayTracing()
+│   │   ├── Reflection.hpp          # Trayectorias e identificadores de plano/triángulo por rebote
+│   │   └── Room.hpp                # Recinto 3D, triangulación y Room::rayTracing()
 │   └── render/
 │       └── Renderer.hpp            # Motor OpenGL 3.3, cámara orbital y HUD 2D
 └── src/
@@ -75,6 +99,7 @@ acoustic-raytracing-3d/
     │   └── Vector.cpp
     ├── scene/
     │   ├── Plane.cpp
+    │   ├── Triangle.cpp
     │   ├── Source.cpp
     │   ├── Receptor.cpp
     │   ├── Reflection.cpp
@@ -93,6 +118,7 @@ El proyecto utiliza **C++17**, **CMake ($\ge 3.16$)**, **OpenGL 3.3 Core** y **G
 ### Opción A: Windows con MSYS2 (UCRT64 / MINGW64)
 
 1. Abre la terminal **MSYS2 UCRT64** (o **MSYS2 MINGW64**) e instala el compilador, CMake, Ninja y GLFW:
+
 ```bash
 # Entorno UCRT64
 pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-glfw
@@ -102,34 +128,33 @@ pacman -S --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-
 
 ```
 
-
 2. Ubícate en la raíz del repositorio, configura y compila:
+
 ```bash
 cmake -S . -B build -G Ninja
 cmake --build build
 
 ```
 
-
 3. Ejecuta la aplicación:
+
 ```bash
 ./build/acoustic_raytracing_3d.exe
 
 ```
 
-
-
 ### Opción B: Windows con Visual Studio
 
 1. Instala **Visual Studio 2022** con la carga de trabajo **Desarrollo para el escritorio con C++** (incluye MSVC y CMake).
 2. Instala `glfw3` mediante `vcpkg` (o descarga los binarios precompilados de GLFW para Windows y añade su ruta a `CMAKE_PREFIX_PATH`):
+
 ```powershell
 vcpkg install glfw3:x64-windows
 
 ```
 
-
 3. Configura y compila desde **Developer PowerShell for VS**:
+
 ```powershell
 cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=C:/ruta/a/vcpkg/scripts/buildsystems/vcpkg.cmake
 cmake --build build --config Release
@@ -137,11 +162,10 @@ cmake --build build --config Release
 
 ```
 
-
-
 ### Opción C: Linux (Ubuntu / Debian / Arch / Fedora)
 
 1. Instala las dependencias de desarrollo de compilación, OpenGL y GLFW:
+
 ```bash
 # Ubuntu / Debian
 sudo apt update
@@ -155,16 +179,14 @@ sudo pacman -S --needed base-devel cmake ninja mesa glfw
 
 ```
 
-
 2. Compila y ejecuta desde la raíz del proyecto:
+
 ```bash
 cmake -S . -B build -G Ninja
 cmake --build build
 ./build/acoustic_raytracing_3d
 
 ```
-
-
 
 ---
 
@@ -179,4 +201,3 @@ cmake --build build
 | **Pausar / Reanudar animación** | Botón `PAUSAR` / `REANUDAR` o tecla `Espacio` |
 | **Reiniciar frente de onda** | Botón `REINICIAR` o tecla `R` |
 | **Salir** | Tecla `Esc` |
-

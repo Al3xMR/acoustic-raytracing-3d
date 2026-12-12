@@ -48,6 +48,13 @@ void Room::allocatePlanes(int count) {
     p = new Plane[NP];
 }
 
+void Room::generateRoomTriangles(int subdivisions) {
+    int nextId = 0;
+    for (int i = 0; i < NP; i++) {
+        p[i].generateTriangles(subdivisions, nextId);
+    }
+}
+
 double Room::maxDistance() const {
     return 10000.0;
 }
@@ -56,7 +63,7 @@ Reflection Room::rayTracing(int maxReflections) {
     Reflection result(s.NRAYS, maxReflections + 1);
     r.resetEnergia();
 
-    if (s.NRAYS <= 0 || NP <= 0 || maxReflections <= 0) {
+    if (s.NRAYS <= 0 || NP <= 0 || maxReflections <= 0 || s.rays == nullptr) {
         return result;
     }
 
@@ -74,21 +81,41 @@ Reflection Room::rayTracing(int maxReflections) {
         result.bounceCounts[R] = 1;
 
         while (bounce < maxReflections) {
-            double d0 = maxDistance();
-            Point pi;
-            Vector ni;
+            double bestDist = maxDistance();
+            Point bestPoint;
+            Vector bestNormal;
             int hitPlane = -1;
+            int hitTriangle = -1;
+            int hitTriangleId = -1;
 
             for (int P = 0; P < NP; P++) {
                 double denom = vi * p[P].n;
-                if (denom < -1e-9 && p[P].NP > 0) {
+                if (denom < -1e-9 && p[P].NP > 0 && p[P].p != nullptr) {
                     Vector vd = p[P].p[0] - p0;
                     double d1 = (vd * p[P].n) / denom;
-                    if (d1 > 1e-6 && d1 < d0) {
-                        d0 = d1;
-                        pi = p0 + vi * d1;
-                        ni = p[P].n;
-                        hitPlane = P;
+                    if (d1 > 1e-6 && d1 < bestDist) {
+                        Point pi = p0 + vi * d1;
+
+                        if (p[P].NT > 0 && p[P].t != nullptr) {
+                            for (int T = 0; T < p[P].NT; T++) {
+                                if (p[P].t[T].containsPoint(pi)) {
+                                    bestDist = d1;
+                                    bestPoint = pi;
+                                    bestNormal = p[P].n;
+                                    hitPlane = P;
+                                    hitTriangle = T;
+                                    hitTriangleId = p[P].t[T].id;
+                                    break;
+                                }
+                            }
+                        } else {
+                            bestDist = d1;
+                            bestPoint = pi;
+                            bestNormal = p[P].n;
+                            hitPlane = P;
+                            hitTriangle = -1;
+                            hitTriangleId = -1;
+                        }
                     }
                 }
             }
@@ -97,20 +124,22 @@ Reflection Room::rayTracing(int maxReflections) {
                 break;
             }
 
-            r.specularReception(p0, vi, d0, totalDistance, soundSpeed, timeStep, currentEnergy);
+            r.specularReception(p0, vi, bestDist, totalDistance, soundSpeed, timeStep, currentEnergy);
 
-            totalDistance += d0;
+            totalDistance += bestDist;
             bounce++;
-            result.points[R][bounce] = pi;
+            result.points[R][bounce] = bestPoint;
+            result.hitPlanes[R][bounce] = hitPlane;
+            result.hitTriangles[R][bounce] = hitTriangle;
+            result.hitTriangleIds[R][bounce] = hitTriangleId;
             result.bounceCounts[R] = bounce + 1;
 
-            // Reducción de 0.33 en cada choque con pared (conserva 1 - absorption)
             double factor = 1.0 - p[hitPlane].absorption;
             if (factor < 0.0) factor = 0.0;
             currentEnergy *= factor;
 
-            vi = (vi - ni * (2.0 * (vi * ni))).normalize();
-            p0 = pi;
+            vi = (vi - bestNormal * (2.0 * (vi * bestNormal))).normalize();
+            p0 = bestPoint;
         }
     }
 

@@ -18,6 +18,7 @@ public:
     ~Room();
 
     void allocatePlanes(int count);
+    void generateRoomTriangles(int subdivisions);
     double maxDistance() const;
     Reflection rayTracing(int maxReflections);
 };

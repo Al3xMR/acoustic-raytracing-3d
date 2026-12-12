@@ -247,20 +247,33 @@ void Renderer::renderScene3D() {
 
     for (int P = 0; P < room->NP; P++) {
         const Plane& plane = room->p[P];
-        if (plane.NP < 2) continue;
+        if (plane.NT > 0 && plane.t != nullptr) {
+            for (int T = 0; T < plane.NT; T++) {
+                const Triangle& tri = plane.t[T];
+                lines.push_back({static_cast<float>(tri.p0.x), static_cast<float>(tri.p0.y), static_cast<float>(tri.p0.z), 0.24f, 0.28f, 0.35f});
+                lines.push_back({static_cast<float>(tri.p1.x), static_cast<float>(tri.p1.y), static_cast<float>(tri.p1.z), 0.24f, 0.28f, 0.35f});
 
-        for (int i = 0; i < plane.NP; i++) {
-            const Point& a = plane.p[i];
-            const Point& b = plane.p[(i + 1) % plane.NP];
-            lines.push_back({static_cast<float>(a.x), static_cast<float>(a.y), static_cast<float>(a.z), 0.72f, 0.76f, 0.82f});
-            lines.push_back({static_cast<float>(b.x), static_cast<float>(b.y), static_cast<float>(b.z), 0.72f, 0.76f, 0.82f});
+                lines.push_back({static_cast<float>(tri.p1.x), static_cast<float>(tri.p1.y), static_cast<float>(tri.p1.z), 0.24f, 0.28f, 0.35f});
+                lines.push_back({static_cast<float>(tri.p2.x), static_cast<float>(tri.p2.y), static_cast<float>(tri.p2.z), 0.24f, 0.28f, 0.35f});
+
+                lines.push_back({static_cast<float>(tri.p2.x), static_cast<float>(tri.p2.y), static_cast<float>(tri.p2.z), 0.24f, 0.28f, 0.35f});
+                lines.push_back({static_cast<float>(tri.p0.x), static_cast<float>(tri.p0.y), static_cast<float>(tri.p0.z), 0.24f, 0.28f, 0.35f});
+            }
+        }
+
+        if (plane.NP >= 2 && plane.p != nullptr) {
+            for (int i = 0; i < plane.NP; i++) {
+                const Point& a = plane.p[i];
+                const Point& b = plane.p[(i + 1) % plane.NP];
+                lines.push_back({static_cast<float>(a.x), static_cast<float>(a.y), static_cast<float>(a.z), 0.72f, 0.76f, 0.82f});
+                lines.push_back({static_cast<float>(b.x), static_cast<float>(b.y), static_cast<float>(b.z), 0.72f, 0.76f, 0.82f});
+            }
         }
     }
 
     appendSphereWireframe(lines, room->s.p, 0.16f, 6, 10, 1.0f, 0.85f, 0.15f);
     appendSphereWireframe(lines, room->r.c, static_cast<float>(room->r.receptionRadius), 8, 12, 0.2f, 0.95f, 0.45f);
 
-    // Atenuar brillo del rayo en cada rebote por (1 - 0.33)
     const float keepFactor = static_cast<float>(1.0 - (room->NP > 0 ? room->p[0].absorption : 0.33));
 
     for (int r = 0; r < reflections.nRays; r++) {
@@ -291,6 +304,22 @@ void Renderer::renderScene3D() {
                 lines.push_back({static_cast<float>(a.x), static_cast<float>(a.y), static_cast<float>(a.z), r0, g0, b0});
                 lines.push_back({static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.z), r1, g1, b1});
                 remaining -= segLen;
+
+                if (reflections.hitPlanes != nullptr && reflections.hitTriangles != nullptr) {
+                    int hp = reflections.hitPlanes[r][b + 1];
+                    int ht = reflections.hitTriangles[r][b + 1];
+                    if (hp >= 0 && hp < room->NP && ht >= 0 && ht < room->p[hp].NT && room->p[hp].t != nullptr) {
+                        const Triangle& hitTri = room->p[hp].t[ht];
+                        lines.push_back({static_cast<float>(hitTri.p0.x), static_cast<float>(hitTri.p0.y), static_cast<float>(hitTri.p0.z), 1.0f, 0.45f, 0.15f});
+                        lines.push_back({static_cast<float>(hitTri.p1.x), static_cast<float>(hitTri.p1.y), static_cast<float>(hitTri.p1.z), 1.0f, 0.45f, 0.15f});
+
+                        lines.push_back({static_cast<float>(hitTri.p1.x), static_cast<float>(hitTri.p1.y), static_cast<float>(hitTri.p1.z), 1.0f, 0.45f, 0.15f});
+                        lines.push_back({static_cast<float>(hitTri.p2.x), static_cast<float>(hitTri.p2.y), static_cast<float>(hitTri.p2.z), 1.0f, 0.45f, 0.15f});
+
+                        lines.push_back({static_cast<float>(hitTri.p2.x), static_cast<float>(hitTri.p2.y), static_cast<float>(hitTri.p2.z), 1.0f, 0.45f, 0.15f});
+                        lines.push_back({static_cast<float>(hitTri.p0.x), static_cast<float>(hitTri.p0.y), static_cast<float>(hitTri.p0.z), 1.0f, 0.45f, 0.15f});
+                    }
+                }
 
                 if (b + 2 == count) {
                     heads.push_back({static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.z), brightness, 0.4f * brightness, 0.2f * brightness});
@@ -399,7 +428,6 @@ void Renderer::renderHud2D() {
     std::vector<Vertex> tris;
     std::vector<Vertex> lines;
 
-    // Panel de controles superior izquierdo
     pushQuad2D(tris, panelBox.x, panelBox.y, panelBox.w, panelBox.h, 0.12f, 0.14f, 0.19f);
     pushRectOutline2D(lines, panelBox.x, panelBox.y, panelBox.w, panelBox.h, 0.35f, 0.42f, 0.55f);
 
@@ -461,7 +489,6 @@ void Renderer::renderHud2D() {
 
     pushText2D(lines, 30.0f, 292.0f, 0.82f, "RAYOS: " + std::to_string(currentFaces) + " | PERDIDA PARED: 0.33", 0.45f, 0.88f, 0.98f);
 
-    // Panel inferior: Grafica de Energia recibida en el Receptor (eR[t])
     if (room != nullptr && room->r.eR != nullptr && room->r.iT > 0) {
         float chartW = std::max(360.0f, static_cast<float>(width) - 32.0f);
         float chartH = 155.0f;

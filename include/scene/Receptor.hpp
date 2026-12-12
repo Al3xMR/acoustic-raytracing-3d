@@ -3,6 +3,7 @@
 #include "math/Point.hpp"
 #include "math/Vector.hpp"
 
+
 class Receptor {
 public:
     double receptionRadius;
